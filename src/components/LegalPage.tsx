@@ -21,7 +21,7 @@ export function LegalPage({ title, updated, children }: { title: string; updated
       <main className="max-w-3xl mx-auto px-6 py-12">
         <h1 className="font-serif font-semibold text-3xl text-ink-primary mb-1">{title}</h1>
         <p className="text-sm text-ink-muted mb-10">Last updated {updated}</p>
-        <div className="text-[15px] leading-relaxed text-ink-secondary [&_h2]:font-serif [&_h2]:font-semibold [&_h2]:text-xl [&_h2]:text-ink-primary [&_h2]:mt-9 [&_h2]:mb-2 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-3 [&_li]:mb-1.5 [&_a]:text-brand [&_a]:font-semibold">
+        <div className="text-[15px] leading-relaxed text-ink-secondary [&_h2]:font-serif [&_h2]:font-semibold [&_h2]:text-xl [&_h2]:text-ink-primary [&_h2]:mt-9 [&_h2]:mb-2 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-3 [&_li]:mb-1.5 [&_a]:text-brand [&_a]:font-semibold">
           {children}
         </div>
       </main>
