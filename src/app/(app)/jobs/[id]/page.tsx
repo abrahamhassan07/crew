@@ -17,6 +17,11 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
 
   if (!job) notFound();
 
+  // The service's current name (it may have been switched off since; it still names what the job was for).
+  const { data: service } = job.service_id
+    ? await supabase.from("services").select("name").eq("id", job.service_id).maybeSingle()
+    : { data: null };
+
   const staffById = buildStaffMap(staffList ?? []);
-  return <JobDetailClient job={enrichJob(job, staffById)} invoiceId={invoice?.id ?? null} />;
+  return <JobDetailClient job={enrichJob(job, staffById)} invoiceId={invoice?.id ?? null} serviceName={service?.name ?? null} />;
 }

@@ -4,7 +4,7 @@ import { RECURRENCE_LABEL } from "@/lib/recurrence";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Calendar, Clock, DollarSign, HardHat, MapPin, Phone, Receipt } from "lucide-react";
+import { Calendar, Clock, DollarSign, HardHat, MapPin, Phone, Receipt, Tag } from "lucide-react";
 import { updateJobChecklist, updateJobNotes, updateJobStatus } from "@/app/(app)/actions";
 import { useJobModal } from "@/components/JobModalContext";
 import { JobPhotosPanel } from "@/components/JobPhotosPanel";
@@ -27,7 +27,9 @@ function badgeStatus(status: JobStatus): "scheduled" | "in-progress" | "complete
   return status === "in_progress" ? "in-progress" : status;
 }
 
-export function JobDetailClient({ job, invoiceId }: { job: EnrichedJob; invoiceId: string | null }) {
+export function JobDetailClient({ job, invoiceId, serviceName }: { job: EnrichedJob; invoiceId: string | null; serviceName: string | null }) {
+  // A scheduled job with no date is waiting to be booked in: show it as Unscheduled, as the Jobs list does.
+  const unscheduled = !job.job_date && job.status === "scheduled";
   const router = useRouter();
   const { openJob } = useJobModal();
   const [pending, startTransition] = useTransition();
@@ -73,7 +75,11 @@ export function JobDetailClient({ job, invoiceId }: { job: EnrichedJob; invoiceI
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <StatusBadge status={badgeStatus(job.status)} label={STATUS_STEPS.find((s) => s.value === job.status)?.label ?? job.status} showDot />
+                {unscheduled ? (
+                  <StatusBadge status="unscheduled" label="Unscheduled" showDot />
+                ) : (
+                  <StatusBadge status={badgeStatus(job.status)} label={STATUS_STEPS.find((s) => s.value === job.status)?.label ?? job.status} showDot />
+                )}
                 {job.recurrence !== "none" && <span className="text-xs px-2.5 py-1 rounded-full bg-neutral-bg text-ink-secondary">{RECURRENCE_LABEL[job.recurrence]}</span>}
               </div>
               <h1 className="text-2xl font-bold text-ink-primary mt-2">{job.title || `${job.job_type} job`}</h1>
@@ -92,7 +98,12 @@ export function JobDetailClient({ job, invoiceId }: { job: EnrichedJob; invoiceI
             <Card className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-5">
               <Fact icon={MapPin} label="Address" value={job.address} />
               <Fact icon={Calendar} label="Date" value={fmtDateLabel(job.job_date)} />
-              <Fact icon={Clock} label="Time" value={`${fmtTime12(job.start_time)} · ${durationLabel(job.duration_minutes)}`} />
+              {job.start_time ? (
+                <Fact icon={Clock} label="Time" value={`${fmtTime12(job.start_time)} · ${durationLabel(job.duration_minutes)}`} />
+              ) : (
+                <Fact icon={Clock} label="Duration" value={durationLabel(job.duration_minutes)} />
+              )}
+              {serviceName && <Fact icon={Tag} label="Service" value={serviceName} />}
               <Fact icon={HardHat} label="Assigned staff" value={job.staffName || "Unassigned"} />
               <Fact icon={DollarSign} label="Price" value={job.price != null ? `$${job.price.toFixed(2)}` : "—"} />
               {job.notes && <Fact icon={Phone} label="Notes" value={job.notes} />}
