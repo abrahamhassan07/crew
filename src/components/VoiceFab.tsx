@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FileText, Loader2, Mic, Receipt, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { stashVoiceDraft, useVoiceRecorder, type VoiceKind } from "@/lib/useVoiceRecorder";
@@ -30,6 +30,11 @@ export function VoiceFab({ quote, invoice }: { quote: boolean; invoice: boolean 
   });
 
   if ((!quote && !invoice) || !voiceFabVisibleOn(pathname)) return null;
+  const fromAddress = (
+    <Suspense fallback={null}>
+      <DictateFromAddress onOpen={() => setOpen(true)} />
+    </Suspense>
+  );
   const only: VoiceKind | null = quote && !invoice ? "quote" : invoice && !quote ? "invoice" : null;
   const chosen = kind ?? only;
 
@@ -41,13 +46,14 @@ export function VoiceFab({ quote, invoice }: { quote: boolean; invoice: boolean 
   };
 
   return (
-    <div className="md:hidden">
+    <div>
+      {fromAddress}
       {!open && (
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Dictate a quote or invoice"
-          className="fixed right-4 z-40 w-14 h-14 rounded-full bg-brand text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform"
+          className="md:hidden fixed right-4 z-40 w-14 h-14 rounded-full bg-brand text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform"
           style={{ bottom: "calc(1.25rem + env(safe-area-inset-bottom))" }}
         >
           <Mic className="w-6 h-6" />
@@ -60,7 +66,7 @@ export function VoiceFab({ quote, invoice }: { quote: boolean; invoice: boolean 
           <div
             role="dialog"
             aria-label="Dictate a draft"
-            className="fixed inset-x-0 bottom-0 z-50 bg-card-bg rounded-t-2xl shadow-2xl px-5 pt-4"
+            className="fixed inset-x-0 bottom-0 z-50 bg-card-bg rounded-t-2xl shadow-2xl px-5 pt-4 md:max-w-md md:mx-auto md:bottom-6 md:rounded-2xl"
             style={{ paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom))" }}
           >
             <div className="flex items-center justify-between mb-3">
@@ -123,4 +129,22 @@ export function VoiceFab({ quote, invoice }: { quote: boolean; invoice: boolean 
       )}
     </div>
   );
+}
+
+/**
+ * The phone app's Create menu opens a page with ?dictate=1 to open this sheet straight away (on any screen width, so it
+ * also works on iPad). Recording still starts from a tap inside the sheet, as phones require. Tidies the address after.
+ */
+function DictateFromAddress({ onOpen }: { onOpen: () => void }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const wanted = useSearchParams().get("dictate") === "1";
+  useEffect(() => {
+    if (!wanted) return;
+    const rest = new URLSearchParams(window.location.search);
+    rest.delete("dictate");
+    router.replace(`${pathname}${rest.size ? `?${rest}` : ""}`, { scroll: false });
+    onOpen();
+  }, [wanted, pathname, router, onOpen]);
+  return null;
 }

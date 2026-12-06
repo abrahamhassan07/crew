@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, Plus, Trash2, X } from "lucide-react";
 import {
   addClient,
   addClientContact,
@@ -71,6 +71,15 @@ export function ClientForm({
   const [careProvider, setCareProvider] = useState<CareProvider | "">(client?.care_provider ?? "");
   const [caseManager, setCaseManager] = useState(client?.case_manager ?? "");
   const [hoursAllocated, setHoursAllocated] = useState(client?.hours_allocated != null ? String(client.hours_allocated) : "");
+  // Care details start open when any is already filled in; the profile's "Add care details" link (#care) opens them too.
+  const careOpenInitially = !!(client?.care_provider || client?.case_manager || client?.hours_allocated != null);
+  const careRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (window.location.hash === "#care" && careRef.current) {
+      careRef.current.open = true;
+      careRef.current.scrollIntoView({ block: "center" });
+    }
+  }, []);
   const [status, setStatus] = useState<ClientStatus>(client?.status ?? "Lead");
   const [leadSource, setLeadSource] = useState(client?.lead_source ?? "");
   const [tags, setTags] = useState<string[]>(client?.tags ?? []);
@@ -197,25 +206,29 @@ export function ClientForm({
       <PageHeader
         title={mode === "edit" ? `Edit ${client?.name ?? "client"}` : "New client"}
         subtitle="Fields marked * are required."
+        back={mode === "edit" && client ? { href: `/clients/${client.id}`, label: client.name } : { href: "/clients", label: "Clients" }}
       />
 
-      <div className="px-6 py-8">
+      {/* Phones: less padding around the cards so the fields get the width, and room at the bottom for the Save bar. */}
+      <div className="px-3 pt-4 pb-28 sm:px-6 sm:py-8">
         <div className="max-w-[1600px] mx-auto flex flex-col gap-6">
           {/* Two columns on wide screens: who they are on the left, how you work with them on the right. */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           <div className="flex flex-col gap-6 min-w-0">
-          <Card className="p-6">
+          <Card className="p-4 sm:p-6">
             <h2 className="text-lg font-bold text-ink-primary mb-4">Contact details</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-4">
               <TextField label="First name" required value={firstName} onChange={(e) => setFirstName(e.target.value)} />
               <TextField label="Last name" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
               <TextField label="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
               <TextField label="Phone" type="tel" placeholder="0412 345 678" value={phone} onChange={(e) => setPhone(e.target.value)} />
               <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
           </Card>
 
-          <Card className="p-6">
+          <Card className="p-4 sm:p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-ink-primary">Properties</h2>
               {mode === "new" && (
@@ -285,7 +298,7 @@ export function ClientForm({
           </Card>
 
           {mode === "edit" && (
-            <Card className="p-6">
+            <Card className="p-4 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold text-ink-primary">Additional contacts</h2>
                 {!addingContact && (
@@ -336,8 +349,8 @@ export function ClientForm({
           </div>
 
           <div className="flex flex-col gap-6 min-w-0">
-          <Card className="p-6">
-            <h2 className="text-lg font-bold text-ink-primary mb-4">Lead & status</h2>
+          <Card className="p-4 sm:p-6">
+            <h2 className="text-lg font-bold text-ink-primary mb-4">Status & work</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
               <SelectField
                 label="Status"
@@ -351,6 +364,16 @@ export function ClientForm({
                 onChange={(e) => setLeadSource(e.target.value)}
                 options={SOURCE_OPTIONS.map((s) => ({ value: s, label: s }))}
                 placeholder="Select a source"
+              />
+              <SelectField
+                label="Work needed"
+                value={jobType}
+                onChange={(e) => setJobType(e.target.value as Skill)}
+                options={[
+                  { value: "cleaning", label: "Cleaning" },
+                  { value: "gardening", label: "Gardening" },
+                  { value: "both", label: "Cleaning + Gardening" },
+                ]}
               />
             </div>
             <div className="flex flex-col gap-2">
@@ -406,40 +429,40 @@ export function ClientForm({
             )}
           </Card>
 
-          <Card className="p-6">
-            <h2 className="text-lg font-bold text-ink-primary mb-4">Care details</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <SelectField
-                label="Job required"
-                value={jobType}
-                onChange={(e) => setJobType(e.target.value as Skill)}
-                options={[
-                  { value: "cleaning", label: "Cleaning" },
-                  { value: "gardening", label: "Gardening" },
-                  { value: "both", label: "Cleaning + Gardening" },
-                ]}
-              />
-              <SelectField
-                label="Care provider"
-                value={careProvider}
-                onChange={(e) => setCareProvider(e.target.value as CareProvider | "")}
-                options={[
-                  { value: "AYS", label: "AYS" },
-                  { value: "GIHC", label: "GIHC" },
-                  { value: "Aurora Home Care", label: "Aurora Home Care" },
-                ]}
-                placeholder="—"
-              />
-              <TextField label="Case manager" value={caseManager} onChange={(e) => setCaseManager(e.target.value)} />
-              <TextField
-                label="Hours allocated"
-                type="number"
-                min={0}
-                step={0.25}
-                value={hoursAllocated}
-                onChange={(e) => setHoursAllocated(e.target.value)}
-              />
-            </div>
+          {/* Care details are only for home-care clients: folded away until used (open when any is filled in, or when
+              arriving from the profile's "Add care details"). */}
+          <Card className="p-0 overflow-hidden" id="care">
+            <details ref={careRef} open={careOpenInitially} className="group">
+              <summary className="flex items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                <span>
+                  <span className="block text-lg font-bold text-ink-primary">Care details</span>
+                  <span className="block text-sm text-ink-muted">For home-care clients: provider, case manager and hours.</span>
+                </span>
+                <ChevronDown className="w-5 h-5 text-ink-muted shrink-0 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 px-4 pb-4 sm:px-6 sm:pb-6">
+                <SelectField
+                  label="Care provider"
+                  value={careProvider}
+                  onChange={(e) => setCareProvider(e.target.value as CareProvider | "")}
+                  options={[
+                    { value: "AYS", label: "AYS" },
+                    { value: "GIHC", label: "GIHC" },
+                    { value: "Aurora Home Care", label: "Aurora Home Care" },
+                  ]}
+                  placeholder="—"
+                />
+                <TextField label="Case manager" value={caseManager} onChange={(e) => setCaseManager(e.target.value)} />
+                <TextField
+                  label="Hours allocated"
+                  type="number"
+                  min={0}
+                  step={0.25}
+                  value={hoursAllocated}
+                  onChange={(e) => setHoursAllocated(e.target.value)}
+                />
+              </div>
+            </details>
           </Card>
 
           </div>
@@ -447,16 +470,20 @@ export function ClientForm({
 
           {error && <p className="text-sm text-danger">{error}</p>}
 
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" onClick={() => router.back()}>
+          {/* Phones: pinned to the bottom of the screen so Save is always in reach on this long form. */}
+          <div
+            className="fixed inset-x-0 bottom-0 z-30 flex justify-end gap-2 border-t border-line bg-card-bg px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:static sm:z-auto sm:border-0 sm:bg-transparent sm:p-0 sm:gap-3"
+          >
+            {/* New client on phones: the back link above does Cancel's job, so the two Save buttons get the width. */}
+            <Button variant="secondary" onClick={() => router.back()} className={mode === "new" ? "max-sm:hidden" : ""}>
               Cancel
             </Button>
             {mode === "new" && (
-              <Button variant="secondary" onClick={() => save(true)} disabled={pending}>
+              <Button variant="secondary" onClick={() => save(true)} disabled={pending} className="flex-1 sm:flex-none">
                 {pending ? "Saving…" : "Save & create another"}
               </Button>
             )}
-            <Button variant="primary" onClick={() => save(false)} disabled={pending}>
+            <Button variant="primary" onClick={() => save(false)} disabled={pending} className={mode === "new" ? "flex-1 sm:flex-none" : ""}>
               {pending ? "Saving…" : mode === "edit" ? "Save changes" : "Save client"}
             </Button>
           </div>

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { EnrichedJob } from "@/lib/design";
 import type { Crew } from "@/lib/supabase/types";
-import { GRID_HEIGHT_PX, GRID_HOURS, GRID_START_MIN, HOUR_PX, blockHeight, blockTop, fmtHourLabel, fmtTimeRangeLabel, layoutOverlaps, nowOffsetPx, yToMinutes } from "./scheduleTime";
+import { GRID_END_MIN, GRID_HEIGHT_PX, GRID_HOURS, GRID_START_MIN, HOUR_PX, blockHeight, blockTop, fmtHourLabel, fmtTimeRangeLabel, layoutOverlaps, nowOffsetPx, timeToMinutes, yToMinutes } from "./scheduleTime";
 
 export interface GridDay {
   iso: string;
@@ -18,7 +18,8 @@ interface TimeGridProps {
   days: GridDay[];
   crewById: Map<string, Crew>;
   canEdit: boolean;
-  onSlotClick: (iso: string) => void;
+  /** startMinutes: the half hour that was tapped (minutes since midnight). */
+  onSlotClick: (iso: string, startMinutes: number) => void;
   onJobClick: (jobId: string) => void;
   /** startMinutes is the snapped time (minutes since midnight) at the top of where the block was dropped. */
   onDropOnDay: (iso: string, startMinutes: number, e: React.DragEvent) => void;
@@ -41,8 +42,8 @@ function usePhoneFitHeight(ref: React.RefObject<HTMLDivElement | null>, scrollKe
   useEffect(() => {
     const el = ref.current;
     if (!el || height == null || scrollMin == null) return;
-    // A little above the time, so its hour label is not tucked under the day names.
-    el.scrollTop = Math.max(0, ((scrollMin - GRID_START_MIN) / 60) * HOUR_PX - 14);
+    // The time's line a little below the day names, so its hour label shows in full (and the one above doesn't peek).
+    el.scrollTop = Math.max(0, ((scrollMin - GRID_START_MIN) / 60) * HOUR_PX + TOP_PAD - 12);
   }, [ref, height, scrollKey, scrollMin]);
   useEffect(() => {
     const el = ref.current;
@@ -65,6 +66,22 @@ function usePhoneFitHeight(ref: React.RefObject<HTMLDivElement | null>, scrollKe
   return height;
 }
 
+/** Space above the first hour line, so the "6 AM" label isn't cut in half by the day names. */
+const TOP_PAD = 10;
+
+/** "3 jobs · 8:00 – 2:30pm" for the day view's one-line summary (cancelled jobs left out). */
+function daySummary(jobs: EnrichedJob[]): string {
+  const active = jobs.filter((j) => j.status !== "cancelled");
+  const count = `${active.length} job${active.length === 1 ? "" : "s"}`;
+  const timed = active.filter((j) => j.start_time);
+  if (!timed.length) return count;
+  const start = Math.min(...timed.map((j) => timeToMinutes(j.start_time!)));
+  const end = Math.max(...timed.map((j) => timeToMinutes(j.start_time!) + j.duration_minutes));
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const range = fmtTimeRangeLabel(hhmm(start), end - start);
+  return range ? `${count} · ${range}` : count;
+}
+
 export function TimeGrid({ days, crewById, canEdit, onSlotClick, onJobClick, onDropOnDay, colWidth, scrollRef, onScroll, scrollTo }: TimeGridProps) {
   const local = useRef<HTMLDivElement | null>(null);
   const own = scrollRef ?? local;
@@ -80,13 +97,27 @@ export function TimeGrid({ days, crewById, canEdit, onSlotClick, onJobClick, onD
     <div
       ref={own}
       onScroll={onScroll}
-      className={`bg-card-bg border border-line rounded-none border-x-0 border-t-0 sm:border-t sm:rounded-lg sm:border-x overflow-x-auto ${fitHeight != null ? "overflow-y-auto" : ""}`}
+      className={`isolate bg-card-bg border border-line rounded-none border-x-0 border-t-0 sm:border-t sm:rounded-lg sm:border-x overflow-x-auto ${fitHeight != null ? "overflow-y-auto" : ""}`}
       style={{
         ...(strip ? { scrollSnapType: "x proximity", scrollPaddingLeft: 56, overscrollBehaviorX: "contain" as const, overflowAnchor: "none" as const } : {}),
         ...(fitHeight != null ? { height: fitHeight, overscrollBehaviorY: "contain" as const } : {}),
       }}
     >
-      {/* Day headers (above the pinned hour labels when the grid scrolls inside itself) */}
+      {/* Day headers (above the pinned hour labels when the grid scrolls inside itself). `isolate` on the grid keeps
+          these layers inside it, so the top bar's Create and profile menus still open over the schedule. */}
+      {days.length === 1 && !strip ? (
+        // Day view: the date is already in the toolbar above, so just a one-line summary of the day.
+        <div className="sticky top-0 z-40 bg-card-bg border-b border-line px-4 py-2 text-sm">
+          {days[0].jobs.some((j) => j.status !== "cancelled") ? (
+            <span className="font-semibold text-ink-primary">{daySummary(days[0].jobs)}</span>
+          ) : (
+            <span className="text-ink-muted">
+              <span className="font-semibold text-ink-primary">No jobs</span>
+              {canEdit ? ". Tap a time to add one." : " on this day."}
+            </span>
+          )}
+        </div>
+      ) : (
       <div className={`flex border-b border-line sticky top-0 bg-card-bg z-40 ${strip ? "w-max" : ""}`}>
         <div className={`w-14 shrink-0 ${pin}`} />
         {days.map((day) => (
@@ -106,9 +137,10 @@ export function TimeGrid({ days, crewById, canEdit, onSlotClick, onJobClick, onD
           </div>
         ))}
       </div>
+      )}
 
       {/* Grid body — scrolls horizontally together with the header via the outer container */}
-      <div className={`flex ${strip ? "w-max" : ""}`}>
+      <div className={`flex ${strip ? "w-max" : ""}`} style={{ paddingTop: TOP_PAD }}>
         {/* Hour labels */}
         <div className={`w-14 shrink-0 relative ${pin}`} style={{ height: GRID_HEIGHT_PX }}>
           {GRID_HOURS.map((h, i) => (
@@ -128,7 +160,11 @@ export function TimeGrid({ days, crewById, canEdit, onSlotClick, onJobClick, onD
             className={`${colClass} relative border-l border-line-soft`}
             style={{ ...colStyle, height: GRID_HEIGHT_PX }}
             onClick={(e) => {
-              if (e.target === e.currentTarget) onSlotClick(day.iso);
+              if (e.target !== e.currentTarget) return;
+              // The half hour that was tapped, kept inside the grid's hours.
+              const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+              const min = Math.floor((GRID_START_MIN + (y / HOUR_PX) * 60) / 30) * 30;
+              onSlotClick(day.iso, Math.min(Math.max(min, GRID_START_MIN), GRID_END_MIN - 30));
             }}
             onDragOver={(e) => canEdit && e.preventDefault()}
             onDrop={(e) => {
@@ -167,7 +203,8 @@ export function TimeGrid({ days, crewById, canEdit, onSlotClick, onJobClick, onD
                 const stepPct = cols > 1 ? Math.min(30, 60 / (cols - 1)) : 0;
                 const leftPct = col * stepPct;
                 const height = blockHeight(job.duration_minutes);
-                const showAddress = height >= 60;
+                // Day view's column is the full width, so a one-hour job (56px) has room for the address too.
+                const showAddress = height >= (days.length === 1 && !strip ? 50 : 60);
                 return (
                   <button
                     key={job.id}

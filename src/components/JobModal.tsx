@@ -73,10 +73,11 @@ export function JobModal({
   job,
   prefillDate,
   prefillClientId,
+  prefillTime,
   staffOptions,
   clientOptions,
   serviceOptions = [],
-  defaults = FALLBACK_DEFAULTS,
+  defaults: savedDefaults = FALLBACK_DEFAULTS,
   onClose,
   onSaved,
 }: {
@@ -84,6 +85,8 @@ export function JobModal({
   job: Job | null;
   prefillDate?: string;
   prefillClientId?: string;
+  /** HH:MM from tapping a time on the schedule; replaces the default start time. */
+  prefillTime?: string;
   staffOptions: StaffOption[];
   clientOptions: ClientOption[];
   serviceOptions?: JobServiceOption[];
@@ -91,6 +94,7 @@ export function JobModal({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  const defaults = prefillTime ? { ...savedDefaults, startTime: prefillTime } : savedDefaults;
   const prefillClient = !job && prefillClientId ? clientOptions.find((c) => c.id === prefillClientId) : undefined;
   const [form, setForm] = useState<JobInput>(() => {
     const base = toInput(job, prefillDate, defaults, serviceOptions);

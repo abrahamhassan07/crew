@@ -90,13 +90,15 @@ export function TopBar({
           <button
             data-tour="create"
             onClick={() => setShowCreate((v) => !v)}
-            className="h-10 px-4 rounded-lg bg-brand text-white text-sm font-semibold flex items-center gap-1.5 hover:bg-brand-hover transition-colors"
+            className="h-10 w-10 justify-center rounded-full border border-line bg-card-bg text-brand hover:bg-page-bg sm:w-auto sm:px-4 sm:rounded-lg sm:border-0 sm:bg-brand sm:text-white sm:hover:bg-brand-hover text-sm font-semibold flex items-center gap-1.5 transition-colors"
             aria-haspopup="menu"
             aria-expanded={showCreate}
+            aria-label="Create"
           >
-            <Plus className="w-4 h-4" />
-            Create
-            <ChevronDown className="w-4 h-4" />
+            {/* Phones: a round outline + beside search and the bell, so the page's own green button is the one main action. */}
+            <Plus className="w-5 h-5 sm:w-4 sm:h-4" />
+            <span className="hidden sm:inline">Create</span>
+            <ChevronDown className="hidden sm:block w-4 h-4" />
           </button>
           {showCreate && (
             <>

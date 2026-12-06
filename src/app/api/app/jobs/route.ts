@@ -1,5 +1,7 @@
 import { jobsOnDate } from "@/lib/appJobs";
 import { appError, appJson, isIsoDate, withAppViewer } from "@/lib/appApi";
+import { aiAllowed } from "@/lib/billing";
+import type { Organization } from "@/lib/supabase/types";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +14,11 @@ export async function GET(req: Request) {
     if (!jobs) return appError("Couldn't load the jobs. Please try again.", 500);
     // firstName: for the app's "Good morning, Sam" (null when we don't know the person's name).
     const firstName = viewer.name?.trim().split(/\s+/)[0] || null;
-    return appJson({ date, role: viewer.isAdmin ? "admin" : "staff", firstName, jobs });
+    // voice: which spoken drafts the app's Create menu may offer (same rule as the site's floating mic: owners need AI on
+    // their plan, staff need staff drafts switched on). The server checks again on every recording.
+    const { data: org } = await db.from("organizations").select("*").eq("id", viewer.orgId).maybeSingle<Organization>();
+    const voiceOk = viewer.isAdmin ? aiAllowed(org) : !!org?.staff_drafts_enabled && aiAllowed(org);
+    const voice = { quote: voiceOk && !!org?.ai_voice_quote_enabled, invoice: voiceOk && !!org?.ai_voice_invoice_enabled };
+    return appJson({ date, role: viewer.isAdmin ? "admin" : "staff", firstName, voice, jobs });
   });
 }

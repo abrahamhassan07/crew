@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { JobModal, type ClientOption, type JobDefaults, type StaffOption } from "@/components/JobModal";
 import type { JobServiceOption } from "@/lib/jobService";
@@ -55,10 +55,12 @@ interface JobModalState {
   jobId: string | null;
   prefillDate?: string;
   prefillClientId?: string;
+  /** HH:MM, e.g. from tapping a time on the schedule; otherwise the business's default start time. */
+  prefillTime?: string;
 }
 
 interface JobModalContextValue {
-  openNewJob: (prefillDate?: string, prefillClientId?: string) => void;
+  openNewJob: (prefillDate?: string, prefillClientId?: string, prefillTime?: string) => void;
   openJob: (jobId: string) => void;
 }
 
@@ -95,8 +97,8 @@ export function JobModalProvider({ role, children }: { role: AppRole; children: 
   }, [setState]);
 
   const openNewJob = useCallback(
-    (prefillDate?: string, prefillClientId?: string) => {
-      setState({ mode: "new", jobId: null, prefillDate, prefillClientId });
+    (prefillDate?: string, prefillClientId?: string, prefillTime?: string) => {
+      setState({ mode: "new", jobId: null, prefillDate, prefillClientId, prefillTime });
       setJob(null);
       if (role === "admin") {
         setLoading(true);
@@ -160,6 +162,9 @@ export function JobModalProvider({ role, children }: { role: AppRole; children: 
 
   return (
     <JobModalCtx.Provider value={value}>
+      <Suspense fallback={null}>
+        <NewJobFromAddress role={role} openNewJob={openNewJob} />
+      </Suspense>
       {children}
       {state && !loading && role === "admin" && (
         <JobModal
@@ -167,6 +172,7 @@ export function JobModalProvider({ role, children }: { role: AppRole; children: 
           job={job}
           prefillDate={state.prefillDate}
           prefillClientId={state.prefillClientId}
+          prefillTime={state.prefillTime}
           staffOptions={staffOptions}
           clientOptions={clientOptions}
           serviceOptions={serviceData.services}
@@ -181,4 +187,25 @@ export function JobModalProvider({ role, children }: { role: AppRole; children: 
       <ToastBanner message={toast} />
     </JobModalCtx.Provider>
   );
+}
+
+/**
+ * The phone app's Create menu opens a page with ?new=job: open the New job form there and tidy the address.
+ * Its own component inside <Suspense> because it reads the address (useSearchParams).
+ */
+function NewJobFromAddress({ role, openNewJob }: { role: AppRole; openNewJob: () => void }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const wantsNewJob = useSearchParams().get("new") === "job";
+  useEffect(() => {
+    if (!wantsNewJob || role !== "admin") return;
+    const rest = new URLSearchParams(window.location.search);
+    rest.delete("new");
+    router.replace(`${pathname}${rest.size ? `?${rest}` : ""}`, { scroll: false });
+    // One tick later: the provider notes the new page in its own effect, which runs after this one, and the form
+    // only stays open on the page it was opened on.
+    // (Not cleared on re-run: tidying the address re-runs this effect, which must not cancel the opening.)
+    setTimeout(openNewJob, 0);
+  }, [wantsNewJob, role, pathname, router, openNewJob]);
+  return null;
 }

@@ -386,7 +386,7 @@ export function ScheduleClient({
                 days={gridDays}
                 crewById={crewById}
                 canEdit={isAdmin}
-                onSlotClick={(iso) => openNewJob(iso)}
+                onSlotClick={(iso, min) => openNewJob(iso, undefined, minutesToTime(min))}
                 onJobClick={openJob}
                 onDropOnDay={handleDropOnDay}
                 scrollTo={vScroll}

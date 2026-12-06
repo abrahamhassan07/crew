@@ -311,7 +311,7 @@ export function ClientProfileClient({
               <div className="text-xs font-semibold text-ink-muted mb-2">Primary address</div>
               <div className="text-sm text-ink-primary">{primaryAddress || "—"}</div>
               {!hasCare && (
-                <Link href={`/clients/${client.id}/edit`} className="inline-block mt-2 text-xs font-semibold text-brand hover:text-brand-hover">
+                <Link href={`/clients/${client.id}/edit#care`} className="inline-block mt-2 text-xs font-semibold text-brand hover:text-brand-hover">
                   + Add care details
                 </Link>
               )}
