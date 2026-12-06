@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronDown, MoreHorizontal, Plus, Repeat, Tag as TagIcon, X } from "lucide-react";
+import { Check, ChevronDown, MoreHorizontal, Plus, Repeat, SlidersHorizontal, Tag as TagIcon, X } from "lucide-react";
 import { bulkUpdateClientStatus, bulkAddClientTag } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/Button";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -13,11 +13,12 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { FilterTabs } from "@/components/ui/FilterTabs";
 import { StatCard } from "@/components/ui/Card";
 import { ImportClientsModal } from "@/components/ImportClientsModal";
+import { fmtDateLabel } from "@/lib/design";
 import type { Client, ClientStatus } from "@/lib/supabase/types";
 
 const STATUSES: (ClientStatus | "All")[] = ["All", "Lead", "Active", "Inactive", "Archived"];
 
-type ClientRow = Client & { lastActivity: string };
+type ClientRow = Client & { lastActivity: string; suburb: string; nextJob: string | null };
 
 function fmtActivity(iso: string | undefined) {
   if (!iso) return "—";
@@ -60,7 +61,12 @@ export function ClientsPageClient({
   allTags,
   initialStatus = "All",
   repeatingClientIds = [],
+  suburbByClient = {},
+  nextJobByClient = {},
 }: {
+  /** Suburb of each client's first property, and the date of their next booked job (phone list). */
+  suburbByClient?: Record<string, string>;
+  nextJobByClient?: Record<string, string>;
   initialStatus?: ClientStatus | "All";
   /** Clients on a recurring schedule: a recurring service on their profile, or an upcoming visit from a repeating series. */
   repeatingClientIds?: string[];
@@ -91,10 +97,19 @@ export function ClientsPageClient({
   const [showBulkTagMenu, setShowBulkTagMenu] = useState(false);
   const [bulkTagInput, setBulkTagInput] = useState("");
   const [showImportModal, setShowImportModal] = useState(false);
+  // Phones: Tags and Schedule open in one panel under the search box.
+  const [showPhoneFilters, setShowPhoneFilters] = useState(false);
+  const phoneFilterCount = selectedTags.size + (schedule !== "any" ? 1 : 0);
 
   const rows: ClientRow[] = useMemo(
-    () => clients.map((c) => ({ ...c, lastActivity: lastActivityByClient[c.id] ?? c.updated_at ?? c.created_at })),
-    [clients, lastActivityByClient]
+    () =>
+      clients.map((c) => ({
+        ...c,
+        lastActivity: lastActivityByClient[c.id] ?? c.updated_at ?? c.created_at,
+        suburb: suburbByClient[c.id] ?? "",
+        nextJob: nextJobByClient[c.id] ?? null,
+      })),
+    [clients, lastActivityByClient, suburbByClient, nextJobByClient]
   );
 
   const filteredClients = useMemo(() => {
@@ -103,7 +118,7 @@ export function ClientsPageClient({
         (status === "All" || c.status === status) &&
         (selectedTags.size === 0 || (c.tags ?? []).some((t) => selectedTags.has(t))) &&
         (schedule === "any" || (schedule === "repeating") === repeating.has(c.id)) &&
-        [c.name, c.company, c.email, c.phone, c.address]
+        [c.name, c.company, c.email, c.phone, c.address, c.suburb]
           .filter(Boolean)
           .join(" ")
           .toLowerCase()
@@ -228,14 +243,15 @@ export function ClientsPageClient({
   return (
     <div className="min-h-screen bg-page-bg">
       <PageHeader
+        compact
         title="Clients"
-        subtitle={`Manage your client directory. ${clients.length} client${clients.length !== 1 ? "s" : ""} total.`}
+        subtitle={<span className="hidden sm:inline">{`Manage your client directory. ${clients.length} client${clients.length !== 1 ? "s" : ""} total.`}</span>}
         actions={
           <>
             <div className="relative">
-              <Button variant="secondary" size="md" onClick={() => setShowMoreActions((v) => !v)}>
+              <Button variant="secondary" size="md" onClick={() => setShowMoreActions((v) => !v)} aria-label="More actions">
                 <MoreHorizontal className="w-4 h-4" />
-                More actions
+                <span className="hidden sm:inline">More actions</span>
               </Button>
               {showMoreActions && (
                 <>
@@ -292,6 +308,8 @@ export function ClientsPageClient({
             <StatCard label="Total new clients" value={kpis.totalNewClientsYtd} subtitle="Year to date" />
           </div>
 
+          {/* Phones: search first, then the status row; Tags and Schedule sit behind one Filter button. */}
+          <div className="flex flex-col">
           <div className="flex flex-wrap items-center gap-2 mb-4">
             <FilterTabs
               options={STATUSES.map((s) => ({
@@ -304,7 +322,7 @@ export function ClientsPageClient({
             />
 
             {allTags.length > 0 && (
-              <div className="relative">
+              <div className="relative hidden sm:block">
                 <button
                   onClick={() => setShowTagMenu((v) => !v)}
                   className={`h-9 px-3.5 rounded-full text-sm font-semibold border flex items-center gap-1.5 transition-colors ${
@@ -332,7 +350,7 @@ export function ClientsPageClient({
               </div>
             )}
 
-            <div className="relative">
+            <div className="relative hidden sm:block">
               <button
                 onClick={() => setShowScheduleMenu((v) => !v)}
                 className={`h-9 px-3.5 rounded-full text-sm font-semibold border flex items-center gap-1.5 transition-colors ${
@@ -373,13 +391,69 @@ export function ClientsPageClient({
             </div>
           </div>
 
-          <div className="mb-4 sm:mb-6">
-            <SearchInput
-              value={searchQuery}
-              onChange={setSearchQuery}
-              placeholder="Search by name, company, email, phone, or address…"
-              className="w-full sm:max-w-md"
-            />
+          <div className="order-first sm:order-none mb-3 sm:mb-6">
+            <div className="flex items-center gap-2">
+              <SearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Search clients…"
+                className="flex-1 sm:flex-none sm:w-full sm:max-w-md"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPhoneFilters((v) => !v)}
+                aria-expanded={showPhoneFilters}
+                className={`sm:hidden h-10 px-3 rounded-lg border text-sm font-semibold flex items-center gap-1.5 shrink-0 ${
+                  phoneFilterCount ? "bg-forest text-white border-forest" : "bg-card-bg text-ink-primary border-field-border"
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                Filter
+                {phoneFilterCount > 0 && <span className="text-xs opacity-80">{phoneFilterCount}</span>}
+              </button>
+            </div>
+            {showPhoneFilters && (
+              <div className="sm:hidden mt-2 p-3 rounded-lg border border-line bg-card-bg space-y-3">
+                <div>
+                  <div className="text-xs font-semibold text-ink-muted mb-1.5">Schedule</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SCHEDULE_OPTIONS.map((o) => (
+                      <button
+                        key={o.value}
+                        type="button"
+                        onClick={() => setSchedule(o.value)}
+                        className={`h-8 px-3 rounded-full text-sm border ${schedule === o.value ? "bg-forest text-white border-forest" : "bg-card-bg text-ink-primary border-field-border"}`}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {allTags.length > 0 && (
+                  <div>
+                    <div className="text-xs font-semibold text-ink-muted mb-1.5">Tags</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {allTags.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => toggleTag(t)}
+                          className={`h-8 px-3 rounded-full text-sm border ${selectedTags.has(t) ? "bg-forest text-white border-forest" : "bg-card-bg text-ink-primary border-field-border"}`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {phoneFilterCount > 0 && (
+                  <button type="button" onClick={() => { setSelectedTags(new Set()); setSchedule("any"); }} className="text-sm font-semibold text-brand">
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           </div>
 
           {selectedIds.size > 0 && (
@@ -465,7 +539,9 @@ export function ClientsPageClient({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="font-semibold text-ink-primary truncate">{c.name}</div>
-                  <div className="text-xs text-ink-muted mt-0.5 truncate">{[c.company, c.address].filter(Boolean).join(" · ") || c.phone || c.email || "No contact details"}</div>
+                  <div className="text-xs text-ink-muted mt-0.5 truncate">
+                    {[c.suburb || c.company, c.nextJob ? `Next job ${fmtDateLabel(c.nextJob)}` : null].filter(Boolean).join(" · ") || c.phone || c.email || "No contact details"}
+                  </div>
                 </div>
                 <div className="shrink-0">
                   <StatusBadge status={c.status.toLowerCase() as "lead" | "active" | "inactive" | "archived"} label={c.status} showDot />

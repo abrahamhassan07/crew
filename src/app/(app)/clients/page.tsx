@@ -11,7 +11,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
   await requireAdmin();
   const supabase = await createClient();
 
-  const [{ data: clients }, { data: jobs }, { data: quotes }, { data: invoices }, { data: notes }, { data: repeating }, { data: services }] = await Promise.all([
+  const [{ data: clients }, { data: jobs }, { data: quotes }, { data: invoices }, { data: notes }, { data: repeating }, { data: services }, { data: properties }, { data: upcoming }] = await Promise.all([
     supabase.from("clients").select("*").order("name"),
     supabase.from("jobs").select("client_id, updated_at").not("client_id", "is", null),
     supabase.from("quotes").select("client_id, updated_at"),
@@ -21,7 +21,14 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
     supabase.from("jobs").select("client_id").not("series_id", "is", null).not("client_id", "is", null).in("status", ["scheduled", "in_progress"]).gte("job_date", todayISO()),
     // Or a recurring service set on the client's profile (switched on; a pause still counts as on the schedule).
     supabase.from("recurring_services").select("client_id").eq("active", true),
+    // For the phone list: each client's suburb (their first property) and their next booked job.
+    supabase.from("properties").select("client_id, suburb").order("created_at"),
+    supabase.from("jobs").select("client_id, job_date, start_time").not("client_id", "is", null).in("status", ["scheduled", "in_progress"]).gte("job_date", todayISO()).order("job_date").order("start_time"),
   ]);
+  const suburbByClient: Record<string, string> = {};
+  for (const p of properties ?? []) if (p.suburb && !suburbByClient[p.client_id]) suburbByClient[p.client_id] = p.suburb;
+  const nextJobByClient: Record<string, string> = {};
+  for (const j of upcoming ?? []) if (j.client_id && j.job_date && !nextJobByClient[j.client_id]) nextJobByClient[j.client_id] = j.job_date;
   const repeatingClientIds = [...new Set([...(repeating ?? []).map((j) => j.client_id as string), ...(services ?? []).map((s) => s.client_id as string)])];
 
   const lastActivityByClient = new Map<string, string>();
@@ -72,6 +79,8 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
       allTags={allTags}
       initialStatus={initialStatus}
       repeatingClientIds={repeatingClientIds}
+      suburbByClient={suburbByClient}
+      nextJobByClient={nextJobByClient}
     />
   );
 }

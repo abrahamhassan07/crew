@@ -14,9 +14,12 @@ import { TimeGrid, type GridDay } from "./TimeGrid";
 import { MonthGrid } from "./MonthGrid";
 import { CrewView } from "./CrewView";
 import { UnscheduledPanel } from "./UnscheduledPanel";
-import { GRID_END_MIN, GRID_START_MIN, minutesToTime } from "./scheduleTime";
+import { GRID_END_MIN, GRID_START_MIN, minutesToTime, timeToMinutes } from "./scheduleTime";
 
 type View = "day" | "week" | "month" | "crew";
+const VIEWS: View[] = ["day", "week", "month", "crew"];
+const VIEW_KEY = "crew.schedule.view";
+const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches;
 
 // The week view is one long strip of days you can scroll sideways. It starts a few weeks either side of the week
 // you're looking at and grows by STRIP_GROW days whenever you get close to either end.
@@ -45,6 +48,8 @@ export function ScheduleClient({
   const { openJob, openNewJob } = useJobModal();
   const [view, setView] = useState<View>("week");
   const [anchor, setAnchor] = useState(() => new Date());
+  // Phones: the time grid scrolls inside itself; this asks it to scroll to a time (the first job, or 7am).
+  const [vScroll, setVScroll] = useState<{ key: number; min: number }>({ key: 0, min: 7 * 60 });
   const [activeCrewIds, setActiveCrewIds] = useState(() => new Set(crews.map((c) => c.id)));
 
   const today = todayISO();
@@ -54,6 +59,15 @@ export function ScheduleClient({
     () => jobs.filter((j) => !j.crew_id || activeCrewIds.has(j.crew_id)),
     [jobs, activeCrewIds]
   );
+
+  /** Scroll the time grid to just before the first job on these days (7am when there are none). */
+  const scrollToFirstJob = (start: Date, count: number) => {
+    const from = fmtISO(start);
+    const to = fmtISO(addDays(start, count - 1));
+    const starts = filteredJobs.filter((j) => j.job_date && j.job_date >= from && j.job_date <= to && j.start_time).map((j) => timeToMinutes(j.start_time!));
+    const min = starts.length ? Math.max(GRID_START_MIN, Math.min(...starts) - 30) : 7 * 60;
+    setVScroll((v) => ({ key: v.key + 1, min }));
+  };
 
   const toggleCrew = (id: string) => {
     setActiveCrewIds((prev) => {
@@ -160,28 +174,57 @@ export function ScheduleClient({
   const stripFirstDay = addDays(stripStart, firstVisible);
 
   const goToday = () => {
-    setAnchor(new Date());
-    if (view === "week") scrollStripTo(midnight(startOfWeek(new Date())), true);
+    const now = new Date();
+    setAnchor(now);
+    if (view === "week") {
+      scrollStripTo(midnight(startOfWeek(now)), true);
+      scrollToFirstJob(startOfWeek(now), visibleCols);
+    } else if (view === "day") scrollToFirstJob(now, 1);
   };
-  const goPrev = () => {
-    if (view === "day") setAnchor((d) => addDays(d, -1));
-    else if (view === "month") setAnchor((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1));
-    else if (view === "week") scrollStripTo(addDays(stripFirstDay, -7), true);
-    else setAnchor((d) => addDays(d, -7));
+  const step = (dir: 1 | -1) => {
+    if (view === "day") {
+      const next = addDays(anchor, dir);
+      setAnchor(next);
+      scrollToFirstJob(next, 1);
+    } else if (view === "month") setAnchor((d) => new Date(d.getFullYear(), d.getMonth() + dir, 1));
+    else if (view === "week") {
+      const next = addDays(stripFirstDay, 7 * dir);
+      scrollStripTo(next, true);
+      scrollToFirstJob(next, visibleCols);
+    } else setAnchor((d) => addDays(d, 7 * dir));
   };
-  const goNext = () => {
-    if (view === "day") setAnchor((d) => addDays(d, 1));
-    else if (view === "month") setAnchor((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1));
-    else if (view === "week") scrollStripTo(addDays(stripFirstDay, 7), true);
-    else setAnchor((d) => addDays(d, 7));
-  };
+  const goPrev = () => step(-1);
+  const goNext = () => step(1);
 
   const changeView = (v: View) => {
     // Carry the date across: leaving the strip keeps the day you scrolled to; entering it opens on the anchor's week.
+    const date = view === "week" ? stripFirstDay : anchor;
     if (view === "week" && v !== "week") setAnchor(stripFirstDay);
     if (v === "week" && view !== "week") scrollStripTo(midnight(startOfWeek(anchor)), false);
     setView(v);
+    if (v === "day") scrollToFirstJob(date, 1);
+    else if (v === "week") scrollToFirstJob(view === "week" ? stripFirstDay : startOfWeek(anchor), visibleCols);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {}
   };
+
+  // Opens on the view you last used on this device; the first time, phones get Day (three narrow columns are hard to read).
+  useLayoutEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(VIEW_KEY);
+    } catch {}
+    const initial = VIEWS.includes(saved as View) ? (saved as View) : isPhone() ? "day" : "week";
+    // The anchor is already today; switching here mustn't carry the week strip's Monday across.
+    // Reading this device's saved choice can only happen after the page is on screen.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setView(initial);
+    if (initial === "day") scrollToFirstJob(new Date(), 1);
+    else if (initial === "week") scrollToFirstJob(startOfWeek(new Date()), visibleCols);
+    // Runs once, on opening the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const weekStart = startOfWeek(anchor);
   const weekEnd = addDays(weekStart, 6);
@@ -275,6 +318,7 @@ export function ScheduleClient({
   return (
     <div className="min-h-screen bg-page-bg">
       <PageHeader
+        compact
         title="Schedule"
         actions={
           <>
@@ -283,7 +327,7 @@ export function ScheduleClient({
                 <button
                   key={v}
                   onClick={() => changeView(v)}
-                  className={`px-3 py-1.5 rounded-md text-sm font-semibold capitalize transition-colors ${
+                  className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md text-sm font-semibold capitalize transition-colors ${
                     view === v ? "bg-card-bg text-ink-primary shadow-sm" : "text-ink-muted hover:text-ink-primary"
                   }`}
                 >
@@ -298,8 +342,8 @@ export function ScheduleClient({
           </>
         }
       >
-        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-          <button onClick={goToday} className="px-3.5 py-2 rounded-md border border-field-border bg-card-bg text-sm font-semibold hover:bg-page-bg transition-colors">
+        <div className="flex items-center gap-x-1.5 gap-y-2 sm:gap-3 flex-wrap">
+          <button onClick={goToday} className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-md border border-field-border bg-card-bg text-sm font-semibold hover:bg-page-bg transition-colors">
             Today
           </button>
           <button onClick={goPrev} className="p-2 hover:bg-page-bg rounded-lg transition-colors" aria-label="Previous">
@@ -312,7 +356,7 @@ export function ScheduleClient({
           <div className="flex-1" />
           {crews.length > 0 && (
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-semibold text-ink-muted">Crews</span>
+              <span className="hidden sm:inline text-xs font-semibold text-ink-muted">Crews</span>
               {crews.map((c) => {
                 const active = activeCrewIds.has(c.id);
                 return (
@@ -333,7 +377,7 @@ export function ScheduleClient({
       </PageHeader>
 
       {/* Phones: the calendar runs edge to edge (every pixel of width is a day column); computers keep the padded card. */}
-      <div className="py-4 sm:px-6 sm:py-8">
+      <div className="sm:px-6 sm:py-8">
         <div className="max-w-[1600px] mx-auto flex flex-col lg:flex-row gap-4 items-start">
           <div className="flex-1 min-w-0 w-full">
             {(view === "day" || view === "week") && (
@@ -345,6 +389,7 @@ export function ScheduleClient({
                 onSlotClick={(iso) => openNewJob(iso)}
                 onJobClick={openJob}
                 onDropOnDay={handleDropOnDay}
+                scrollTo={vScroll}
                 {...(view === "week" ? { colWidth, scrollRef: scroller, onScroll: onStripScroll } : {})}
               />
             )}

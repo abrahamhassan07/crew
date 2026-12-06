@@ -1,8 +1,9 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import type { EnrichedJob } from "@/lib/design";
 import type { Crew } from "@/lib/supabase/types";
-import { GRID_HEIGHT_PX, GRID_HOURS, HOUR_PX, blockHeight, blockTop, fmtHourLabel, fmtTimeRangeLabel, layoutOverlaps, nowOffsetPx, yToMinutes } from "./scheduleTime";
+import { GRID_HEIGHT_PX, GRID_HOURS, GRID_START_MIN, HOUR_PX, blockHeight, blockTop, fmtHourLabel, fmtTimeRangeLabel, layoutOverlaps, nowOffsetPx, yToMinutes } from "./scheduleTime";
 
 export interface GridDay {
   iso: string;
@@ -23,11 +24,51 @@ interface TimeGridProps {
   onDropOnDay: (iso: string, startMinutes: number, e: React.DragEvent) => void;
   /** Fixed column width for the scrolling week strip; without it the days share the width (day view). */
   colWidth?: number;
-  scrollRef?: React.Ref<HTMLDivElement>;
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
   onScroll?: (e: React.UIEvent<HTMLDivElement>) => void;
+  /** Phones: scroll the grid so this time (minutes since midnight) is near the top; a new key scrolls again. */
+  scrollTo?: { key: number; min: number };
 }
 
-export function TimeGrid({ days, crewById, canEdit, onSlotClick, onJobClick, onDropOnDay, colWidth, scrollRef, onScroll }: TimeGridProps) {
+/**
+ * Phones: the grid is exactly as tall as the space left on screen and scrolls inside itself, so the day names stay
+ * pinned at the top and the page doesn't scroll as well. Returns null on bigger screens (the page scrolls as before).
+ * When a new scrollKey arrives it scrolls to scrollMin (minutes since midnight).
+ */
+function usePhoneFitHeight(ref: React.RefObject<HTMLDivElement | null>, scrollKey?: number, scrollMin?: number) {
+  const [height, setHeight] = useState<number | null>(null);
+  // Scroll down to the first job (or 7am) when asked, once the grid has its phone height.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || height == null || scrollMin == null) return;
+    // A little above the time, so its hour label is not tucked under the day names.
+    el.scrollTop = Math.max(0, ((scrollMin - GRID_START_MIN) / 60) * HOUR_PX - 14);
+  }, [ref, height, scrollKey, scrollMin]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      if (!window.matchMedia("(max-width: 639px)").matches) return setHeight(null);
+      const main = el.closest("main");
+      const wrap = main?.firstElementChild as HTMLElement | null | undefined;
+      const mainRect = main?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+      // Where the grid starts on the page (ignoring how far the page is scrolled), and the space kept clear at the
+      // bottom of every page for the floating microphone.
+      const top = el.getBoundingClientRect().top + (main?.scrollTop ?? 0) - mainRect.top;
+      const keepClear = wrap ? parseFloat(getComputedStyle(wrap).paddingBottom) || 0 : 0;
+      setHeight(Math.max(320, Math.floor(mainRect.bottom - mainRect.top - top - keepClear)));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [ref]);
+  return height;
+}
+
+export function TimeGrid({ days, crewById, canEdit, onSlotClick, onJobClick, onDropOnDay, colWidth, scrollRef, onScroll, scrollTo }: TimeGridProps) {
+  const local = useRef<HTMLDivElement | null>(null);
+  const own = scrollRef ?? local;
+  const fitHeight = usePhoneFitHeight(own, scrollTo?.key, scrollTo?.min);
   const nowPx = nowOffsetPx();
   const strip = colWidth != null;
   const colClass = strip ? "shrink-0" : "flex-1 min-w-[90px]";
@@ -37,18 +78,21 @@ export function TimeGrid({ days, crewById, canEdit, onSlotClick, onJobClick, onD
 
   return (
     <div
-      ref={scrollRef}
+      ref={own}
       onScroll={onScroll}
-      className="bg-card-bg border border-line rounded-none border-x-0 sm:rounded-lg sm:border-x overflow-x-auto"
-      style={strip ? { scrollSnapType: "x proximity", scrollPaddingLeft: 56, overscrollBehaviorX: "contain", overflowAnchor: "none" } : undefined}
+      className={`bg-card-bg border border-line rounded-none border-x-0 border-t-0 sm:border-t sm:rounded-lg sm:border-x overflow-x-auto ${fitHeight != null ? "overflow-y-auto" : ""}`}
+      style={{
+        ...(strip ? { scrollSnapType: "x proximity", scrollPaddingLeft: 56, overscrollBehaviorX: "contain" as const, overflowAnchor: "none" as const } : {}),
+        ...(fitHeight != null ? { height: fitHeight, overscrollBehaviorY: "contain" as const } : {}),
+      }}
     >
-      {/* Day headers */}
-      <div className={`flex border-b border-line sticky top-0 bg-card-bg z-10 ${strip ? "w-max" : ""}`}>
+      {/* Day headers (above the pinned hour labels when the grid scrolls inside itself) */}
+      <div className={`flex border-b border-line sticky top-0 bg-card-bg z-40 ${strip ? "w-max" : ""}`}>
         <div className={`w-14 shrink-0 ${pin}`} />
         {days.map((day) => (
           <div
             key={day.iso}
-            className={`${colClass} text-center py-2.5 border-l border-line-soft ${day.isToday ? "bg-ok-bg/40" : ""}`}
+            className={`${colClass} text-center py-1.5 sm:py-2.5 border-l border-line-soft ${day.isToday ? "bg-ok-bg/40" : ""}`}
             style={strip ? { ...colStyle, scrollSnapAlign: "start" } : undefined}
           >
             <div className={`text-[11px] font-bold uppercase tracking-wide ${day.isToday ? "text-brand" : "text-ink-muted"}`}>
