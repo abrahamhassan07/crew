@@ -15,9 +15,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const supabase = await createClient();
   const sp = await searchParams;
 
-  const [{ data: organization }, connection] = await Promise.all([
+  const [{ data: organization }, connection, { data: services }] = await Promise.all([
     supabase.from("organizations").select("*").eq("id", viewer.orgId).single(),
     getConnection(viewer.orgId),
+    supabase.from("services").select("id, name, price, pricing_type, duration_minutes").eq("active", true).order("name"),
   ]);
 
   if (!organization) return null;
@@ -102,6 +103,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       xeroResult={typeof sp.xero === "string" ? sp.xero : undefined}
       ph={ph}
       phResult={typeof sp.phaccounts === "string" ? sp.phaccounts : undefined}
+      services={(services ?? []).map((s) => ({ ...s, price: Number(s.price) }))}
     />
   );
 }

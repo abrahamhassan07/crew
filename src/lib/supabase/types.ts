@@ -40,6 +40,8 @@ export type Organization = {
   invoice_next_number: number | null;
   invoice_number_digits: number;
   invoice_reference_template: string;
+  default_service_id: string | null;
+  default_start_time: string; // HH:MM:SS
   ai_auditor_enabled: boolean;
   ai_voice_quote_enabled: boolean;
   ai_voice_invoice_enabled: boolean;

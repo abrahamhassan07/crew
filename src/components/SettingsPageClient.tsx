@@ -12,6 +12,8 @@ import { LogoUploader } from "@/components/LogoUploader";
 import { XeroCard, type XeroSettingsView } from "@/components/XeroCard";
 import { PhAccountsCard, type PhAccountsSettingsView } from "@/components/PhAccountsCard";
 import { InvoiceNumberingCard } from "@/components/InvoiceNumberingCard";
+import { JobDefaultsCard } from "@/components/JobDefaultsCard";
+import type { JobServiceOption } from "@/lib/jobService";
 import { AiFeaturesCard, type AiSettingsView } from "@/components/AiFeaturesCard";
 import { logoUrl } from "@/lib/logo";
 import { MessageSquareText } from "lucide-react";
@@ -26,8 +28,11 @@ export function SettingsPageClient({
   xeroResult,
   ph,
   phResult,
+  services,
 }: {
   organization: Organization;
+  /** Active services, for the New job defaults card. */
+  services: JobServiceOption[];
   xero: XeroSettingsView;
   ai: AiSettingsView;
   xeroResult?: string;
@@ -177,6 +182,8 @@ export function SettingsPageClient({
               <p className="text-xs text-warn-fg mt-2">Add your business email first. Notifications aren&rsquo;t sent without it.</p>
             )}
           </CollapsibleCard>
+
+          <JobDefaultsCard organization={organization} services={services} />
 
           <InvoiceNumberingCard organization={organization} xeroConnected={xero.connected && xero.allowed} />
 

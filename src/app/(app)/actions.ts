@@ -52,6 +52,8 @@ export interface JobInput {
   notes: string;
   repeat: Recurrence;
   clientId?: string | null;
+  /** The service from the Services list this job is for (fills in duration and price on the form). */
+  serviceId?: string | null;
   /** Set when the job is for someone not in the client list yet: they're created as a Lead from client + address. */
   newClient?: { email: string; phone: string } | null;
 }
@@ -105,6 +107,7 @@ export async function createJob(input: JobInput): Promise<ActionResult> {
     recurrence: input.repeat,
     series_id: seriesId,
     client_id: clientId,
+    service_id: input.serviceId ?? null,
     org_id: viewer.orgId,
   };
 
@@ -167,6 +170,7 @@ export async function updateJob(id: string, input: JobInput): Promise<ActionResu
       notes: input.notes,
       recurrence: input.repeat,
       client_id: input.clientId ?? null,
+      service_id: input.serviceId ?? null,
     })
     .eq("id", id);
 
@@ -1498,6 +1502,27 @@ export interface InvoiceNumberingInput {
   nextNumber: string;
   digits: number;
   referenceTemplate: string;
+}
+
+/** Settings: what a new job starts with on the New Job form. */
+export async function saveJobDefaults(input: { serviceId: string | null; startTime: string }): Promise<ActionResult> {
+  const viewer = await getViewer();
+  if (viewer.profile.role !== "admin") return { ok: false, error: "Only admins can do that." };
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(input.startTime.trim().slice(0, 5));
+  if (!m) return { ok: false, error: "Choose a start time." };
+  const supabase = await createClient();
+  if (input.serviceId) {
+    // RLS only returns this business's services, so a service from another business is refused here.
+    const { data: service } = await supabase.from("services").select("id").eq("id", input.serviceId).eq("org_id", viewer.orgId).eq("active", true).maybeSingle();
+    if (!service) return { ok: false, error: "That service isn't in your Services list." };
+  }
+  const { error } = await supabase
+    .from("organizations")
+    .update({ default_service_id: input.serviceId || null, default_start_time: `${m[1]}:${m[2]}` })
+    .eq("id", viewer.orgId);
+  if (error) return { ok: false, error: dbError(error) };
+  revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 export async function saveInvoiceNumbering(input: InvoiceNumberingInput): Promise<ActionResult> {

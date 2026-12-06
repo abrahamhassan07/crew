@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { JobModal, type ClientOption, type StaffOption } from "@/components/JobModal";
+import { JobModal, type ClientOption, type JobDefaults, type StaffOption } from "@/components/JobModal";
+import type { JobServiceOption } from "@/lib/jobService";
 import { StaffJobDrawer } from "@/components/StaffJobDrawer";
 import { ToastBanner, useToast } from "@/components/Toast";
 import { formatPropertyAddress } from "@/lib/design";
@@ -29,6 +30,25 @@ async function loadClientOptions(supabase: ReturnType<typeof createClient>): Pro
 
   return (clients ?? []).map((c) => ({ ...c, address: primaryAddressByClient.get(c.id) ?? c.address }));
 }
+
+/** The business's active services and its New Job defaults (Settings). Admins only. */
+async function loadServicesAndDefaults(supabase: ReturnType<typeof createClient>): Promise<{ services: JobServiceOption[]; defaults: JobDefaults }> {
+  const [{ data: services }, { data: org }] = await Promise.all([
+    supabase.from("services").select("id, name, price, pricing_type, duration_minutes").eq("active", true).order("name"),
+    supabase.from("organizations").select("default_service_id, default_start_time").maybeSingle(),
+  ]);
+  const list = (services ?? []).map((s) => ({ ...s, price: Number(s.price) }));
+  return {
+    services: list,
+    defaults: {
+      // A default service that has since been switched off is ignored.
+      serviceId: org?.default_service_id && list.some((s) => s.id === org.default_service_id) ? org.default_service_id : null,
+      startTime: org?.default_start_time ? String(org.default_start_time).slice(0, 5) : "09:00",
+    },
+  };
+}
+
+const EMPTY_SERVICES = { services: [] as JobServiceOption[], defaults: { serviceId: null, startTime: "09:00" } as JobDefaults };
 
 interface JobModalState {
   mode: "new" | "edit";
@@ -66,6 +86,7 @@ export function JobModalProvider({ role, children }: { role: AppRole; children: 
   const [job, setJob] = useState<Job | null>(null);
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [clientOptions, setClientOptions] = useState<ClientOption[]>([]);
+  const [serviceData, setServiceData] = useState(EMPTY_SERVICES);
   const [loading, setLoading] = useState(false);
 
   const close = useCallback(() => {
@@ -83,9 +104,11 @@ export function JobModalProvider({ role, children }: { role: AppRole; children: 
         Promise.all([
           supabase.from("staff").select("id, name").eq("active", true).order("name"),
           loadClientOptions(supabase),
-        ]).then(([staffRes, clientOpts]) => {
+          loadServicesAndDefaults(supabase),
+        ]).then(([staffRes, clientOpts, services]) => {
           setStaffOptions(staffRes.data ?? []);
           setClientOptions(clientOpts);
+          setServiceData(services);
           setLoading(false);
         });
       }
@@ -104,11 +127,13 @@ export function JobModalProvider({ role, children }: { role: AppRole; children: 
           ? supabase.from("staff").select("id, name").eq("active", true).order("name")
           : Promise.resolve({ data: [] as StaffOption[] });
       const clientsPromise = role === "admin" ? loadClientOptions(supabase) : Promise.resolve([] as ClientOption[]);
+      const servicesPromise = role === "admin" ? loadServicesAndDefaults(supabase) : Promise.resolve(EMPTY_SERVICES);
 
-      Promise.all([jobPromise, staffPromise, clientsPromise]).then(([jobRes, staffRes, clientOpts]) => {
+      Promise.all([jobPromise, staffPromise, clientsPromise, servicesPromise]).then(([jobRes, staffRes, clientOpts, services]) => {
         setJob(jobRes.data ?? null);
         setStaffOptions(staffRes.data ?? []);
         setClientOptions(clientOpts);
+        setServiceData(services);
         setLoading(false);
       });
     },
@@ -144,6 +169,8 @@ export function JobModalProvider({ role, children }: { role: AppRole; children: 
           prefillClientId={state.prefillClientId}
           staffOptions={staffOptions}
           clientOptions={clientOptions}
+          serviceOptions={serviceData.services}
+          defaults={serviceData.defaults}
           onClose={close}
           onSaved={onSaved}
         />

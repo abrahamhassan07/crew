@@ -7,9 +7,17 @@ import { CreateInvoicePrompt } from "@/components/CreateInvoicePrompt";
 import { Button } from "@/components/ui/Button";
 import { todayISO } from "@/lib/design";
 import { ClientPicker, NEW_CLIENT, TextField, SelectField, TextAreaField } from "@/components/forms";
+import { durationLabel, serviceOptionLabel, servicePrice, type JobServiceOption } from "@/lib/jobService";
 import type { Job, JobStatus, Recurrence, Skill } from "@/lib/supabase/types";
 
 const DURATIONS = [60, 90, 120, 150, 180, 240];
+
+/** What a new job starts with (Settings → New job defaults). */
+export interface JobDefaults {
+  serviceId: string | null;
+  startTime: string; // HH:MM
+}
+const FALLBACK_DEFAULTS: JobDefaults = { serviceId: null, startTime: "09:00" };
 
 export interface StaffOption {
   id: string;
@@ -23,7 +31,7 @@ export interface ClientOption {
   job_type: Skill;
 }
 
-function toInput(job: Job | null, prefillDate?: string): JobInput {
+function toInput(job: Job | null, prefillDate: string | undefined, defaults: JobDefaults, services: JobServiceOption[]): JobInput {
   if (job) {
     return {
       client: job.client_name,
@@ -38,21 +46,25 @@ function toInput(job: Job | null, prefillDate?: string): JobInput {
       notes: job.notes,
       repeat: job.recurrence,
       clientId: job.client_id,
+      serviceId: job.service_id,
     };
   }
+  const service = services.find((s) => s.id === defaults.serviceId);
+  const duration = service?.duration_minutes ?? 90;
   return {
     client: "",
     address: "",
     type: "cleaning",
     status: "scheduled",
     date: prefillDate || todayISO(),
-    startTime: "09:00",
-    duration: 90,
-    price: null,
+    startTime: defaults.startTime,
+    duration,
+    price: service ? servicePrice(service, duration) : null,
     staffId: null,
     notes: "",
     repeat: "none",
     clientId: null,
+    serviceId: service?.id ?? null,
   };
 }
 
@@ -63,6 +75,8 @@ export function JobModal({
   prefillClientId,
   staffOptions,
   clientOptions,
+  serviceOptions = [],
+  defaults = FALLBACK_DEFAULTS,
   onClose,
   onSaved,
 }: {
@@ -72,12 +86,14 @@ export function JobModal({
   prefillClientId?: string;
   staffOptions: StaffOption[];
   clientOptions: ClientOption[];
+  serviceOptions?: JobServiceOption[];
+  defaults?: JobDefaults;
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
   const prefillClient = !job && prefillClientId ? clientOptions.find((c) => c.id === prefillClientId) : undefined;
   const [form, setForm] = useState<JobInput>(() => {
-    const base = toInput(job, prefillDate);
+    const base = toInput(job, prefillDate, defaults, serviceOptions);
     return prefillClient ? { ...base, clientId: prefillClient.id, client: prefillClient.name, address: prefillClient.address ?? "", type: prefillClient.job_type } : base;
   });
   const [selectedClientId, setSelectedClientId] = useState(job?.client_id ?? prefillClient?.id ?? "");
@@ -85,6 +101,11 @@ export function JobModal({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [askInvoice, setAskInvoice] = useState(false);
+  // An hourly service's price follows the duration until the price is typed over by hand.
+  const [priceFollowsHours, setPriceFollowsHours] = useState(
+    () => mode === "new" && serviceOptions.find((s) => s.id === defaults.serviceId)?.pricing_type === "Hourly",
+  );
+  const selectedService = serviceOptions.find((s) => s.id === form.serviceId);
   const router = useRouter();
 
   const set = <K extends keyof JobInput>(key: K, value: JobInput[K]) =>
@@ -100,6 +121,44 @@ export function JobModal({
     }
     setForm((f) => ({ ...f, clientId: client.id, client: client.name, address: client.address ?? f.address, type: client.job_type }));
   };
+
+  const selectService = (serviceId: string) => {
+    const service = serviceOptions.find((s) => s.id === serviceId);
+    if (!service) {
+      setForm((f) => ({ ...f, serviceId: serviceId || null }));
+      setPriceFollowsHours(false);
+      return;
+    }
+    // Per m2 / per load services have no set total, so the price box keeps whatever is in it.
+    const price = servicePrice(service, service.duration_minutes);
+    setForm((f) => ({ ...f, serviceId: service.id, duration: service.duration_minutes, price: price ?? f.price }));
+    setPriceFollowsHours(service.pricing_type === "Hourly");
+  };
+
+  const changeDuration = (minutes: number) => {
+    setForm((f) => ({
+      ...f,
+      duration: minutes,
+      price: priceFollowsHours && selectedService ? servicePrice(selectedService, minutes) : f.price,
+    }));
+  };
+
+  // A service or job can last any length; show it even when it isn't one of the usual choices.
+  const durations = Array.from(new Set([...DURATIONS, form.duration])).sort((a, b) => a - b);
+  const serviceChoices = [
+    { value: "", label: "No service" },
+    ...serviceOptions.map((s) => ({ value: s.id, label: serviceOptionLabel(s) })),
+    // Editing a job whose service has since been switched off: keep it selectable rather than silently dropping it.
+    ...(form.serviceId && !selectedService ? [{ value: form.serviceId, label: "Service no longer offered" }] : []),
+  ];
+  const priceHelp =
+    selectedService?.pricing_type === "Hourly"
+      ? priceFollowsHours
+        ? `$${selectedService.price}/h × ${durationLabel(form.duration)}`
+        : undefined
+      : selectedService && servicePrice(selectedService, form.duration) == null
+        ? `Priced ${selectedService.pricing_type === "Per m2" ? "per m²" : "per load"}: enter the total`
+        : undefined;
 
   const isNewClient = mode === "new" && selectedClientId === NEW_CLIENT;
 
@@ -170,6 +229,10 @@ export function JobModal({
           </div>
         )}
 
+        {serviceChoices.length > 1 && (
+          <SelectField label="Service" value={form.serviceId ?? ""} onChange={(e) => selectService(e.target.value)} options={serviceChoices} />
+        )}
+
         <div className="flex gap-2.5">
           <SelectField
             label="Job type"
@@ -204,7 +267,7 @@ export function JobModal({
               if (e.target.checked) {
                 setForm((f) => ({ ...f, date: null, startTime: null, repeat: "none" }));
               } else {
-                setForm((f) => ({ ...f, date: prefillDate || todayISO(), startTime: "09:00" }));
+                setForm((f) => ({ ...f, date: prefillDate || todayISO(), startTime: defaults.startTime }));
               }
             }}
             className="accent-brand"
@@ -224,15 +287,19 @@ export function JobModal({
             label="Duration"
             className="flex-1"
             value={form.duration}
-            onChange={(e) => set("duration", Number(e.target.value))}
-            options={DURATIONS.map((d) => ({ value: String(d), label: d % 60 === 0 ? `${d / 60}h` : `${(d / 60).toFixed(1)}h` }))}
+            onChange={(e) => changeDuration(Number(e.target.value))}
+            options={durations.map((d) => ({ value: String(d), label: durationLabel(d) }))}
           />
           <TextField
             label="Price ($)"
             type="number"
             className="flex-1"
             value={form.price ?? ""}
-            onChange={(e) => set("price", e.target.value === "" ? null : Number(e.target.value))}
+            help={priceHelp}
+            onChange={(e) => {
+              setPriceFollowsHours(false);
+              set("price", e.target.value === "" ? null : Number(e.target.value));
+            }}
           />
         </div>
 
