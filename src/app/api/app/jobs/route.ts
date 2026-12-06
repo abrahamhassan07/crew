@@ -10,6 +10,8 @@ export async function GET(req: Request) {
     if (!isIsoDate(date)) return appError("Pick a valid date.", 400);
     const jobs = await jobsOnDate(db, date);
     if (!jobs) return appError("Couldn't load the jobs. Please try again.", 500);
-    return appJson({ date, role: viewer.isAdmin ? "admin" : "staff", jobs });
+    // firstName: for the app's "Good morning, Sam" (null when we don't know the person's name).
+    const firstName = viewer.name?.trim().split(/\s+/)[0] || null;
+    return appJson({ date, role: viewer.isAdmin ? "admin" : "staff", firstName, jobs });
   });
 }

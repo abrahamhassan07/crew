@@ -27,6 +27,8 @@ export interface AppViewer {
   profile: Profile;
   staff: Staff | null;
   isAdmin: boolean;
+  /** Full name for greetings (staff record, else sign-up or Google name); null when unknown. */
+  name: string | null;
 }
 
 export interface AppTokens {
@@ -102,7 +104,10 @@ export async function getAppViewer(req: Request): Promise<{ viewer: AppViewer; d
   const { data: row } = await db.from("profiles").select("*, staff(*)").eq("user_id", auth.user.id).single<Profile & { staff: Staff | null }>();
   if (!row || row.org_id !== live.orgId) return null;
   const { staff, ...profile } = row;
-  return { viewer: { userId: auth.user.id, orgId: profile.org_id, sessionId, profile, staff: staff ?? null, isAdmin: profile.role === "admin" }, db };
+  // For greetings in the app: the staff record's name, else the name from sign-up or Google.
+  const meta = auth.user.user_metadata ?? {};
+  const name = staff?.name || (meta.full_name as string | undefined) || (meta.name as string | undefined) || null;
+  return { viewer: { userId: auth.user.id, orgId: profile.org_id, sessionId, profile, staff: staff ?? null, isAdmin: profile.role === "admin", name }, db };
 }
 
 /** Swap a refresh token for new tokens, only for live app sign-ins. */
