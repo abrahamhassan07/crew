@@ -1,0 +1,7 @@
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Spectral:wght@600;700&display=block');
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1080px;height:1350px;overflow:hidden}
+body{font-family:Figtree,sans-serif;color:#18313d;background:#f6f8f5}
+.brand{display:flex;align-items:center;gap:16px;font-weight:700;font-size:30px;color:#183e2d}
+.brand img{width:56px;height:56px}
+.serif{font-family:Spectral,serif}
