@@ -37,9 +37,10 @@ test("fortnightly: on track when nothing is due in the next 7 days", () => {
 });
 
 test("a scheduled appointment is not a delivered service", () => {
-  // The 12 Oct visit is still marked scheduled (never completed): still overdue.
-  const i = one(svc(), [job("2026-10-05"), job("2026-10-12", "scheduled"), job("2026-10-19", "completed")], "2026-10-21");
+  // The 12 Oct visit is still marked scheduled (never completed) and nothing was done since: overdue.
+  const i = one(svc(), [job("2026-10-05"), job("2026-10-12", "scheduled")], "2026-10-21");
   assert.equal(i.status, "overdue");
+  assert.equal(i.daysOverdue, 9);
 });
 
 test("overdue takes priority over a booked upcoming appointment", () => {
@@ -48,9 +49,33 @@ test("overdue takes priority over a booked upcoming appointment", () => {
 });
 
 test("a cancelled job does not count as delivered", () => {
-  const i = one(svc(), [job("2026-10-05"), job("2026-10-12", "cancelled"), job("2026-10-19")], "2026-10-21");
+  const i = one(svc(), [job("2026-10-05"), job("2026-10-12", "cancelled")], "2026-10-21");
   assert.equal(i.status, "overdue");
   assert.equal(i.daysOverdue, 9);
+});
+
+test("a missed visit followed by a later completed one is not overdue, but is mentioned", () => {
+  // Skipped 12 Oct (cancelled), visited 19 Oct: the client has been looked after since.
+  const i = one(svc(), [job("2026-10-05"), job("2026-10-12", "cancelled"), job("2026-10-19")], "2026-10-21");
+  assert.notEqual(i.status, "overdue");
+  assert.match(i.reason, /due 2026-10-12 was missed, but the client has been visited since \(2026-10-19\)/);
+});
+
+test("real case: due 11 Nov, done late on 30 Nov, next booked 6 Jan is not overdue", () => {
+  // Every 28 days: 11 Nov, 9 Dec, 6 Jan. The 30 Nov visit counts for 9 Dec; 11 Nov has no visit of its own.
+  const s = svc({ frequency: "custom", intervalDays: 28, anchorDate: "2026-11-11" });
+  const i = one(s, [job("2026-11-30"), job("2027-01-06", "scheduled")], "2026-12-13");
+  assert.equal(i.status, "on_track");
+  assert.equal(i.lastCompleted, "2026-11-30");
+  assert.equal(i.nextExpected, "2027-01-06");
+  assert.equal(i.daysOverdue, 0);
+});
+
+test("real case: monthly, last done 24 Oct, nothing since the 24 Nov due date, is still overdue", () => {
+  const s = svc({ frequency: "monthly", anchorDate: "2026-10-24" });
+  const i = one(s, [job("2026-10-24"), job("2027-01-08", "scheduled")], "2026-12-13");
+  assert.equal(i.status, "overdue");
+  assert.equal(i.daysOverdue, 19);
 });
 
 test("a visit rescheduled a few days late, followed by an on-time one, is not a miss", () => {
@@ -227,11 +252,12 @@ test("a job booked by hand counts for the client's only service of that kind (re
 });
 
 test("a visit just before the next due date counts for it, not for an older missed one", () => {
-  // Due 23 Oct (missed) and 20 Nov (visited 18 Nov): the miss reported is 23 Oct.
+  // Due 23 Oct (missed) and 20 Nov (visited 18 Nov): 20 Nov is covered, and 23 Oct is noted as missed (visited since).
   const s = svc({ frequency: "custom", intervalDays: 28, anchorDate: "2026-10-23" });
   const i = one(s, [job("2026-11-18")], "2026-11-22");
-  assert.equal(i.status, "overdue");
-  assert.equal(i.reason, "A visit was due on 2026-10-23 and no completed job is recorded for it.");
+  assert.equal(i.status, "on_track");
+  assert.equal(i.nextExpected, "2026-12-18");
+  assert.equal(i.reason, "Nothing is due in the next 7 days. A visit due 2026-10-23 was missed, but the client has been visited since (2026-11-18).");
 });
 
 test("a job booked by hand isn't counted when the client has two services of that kind", () => {

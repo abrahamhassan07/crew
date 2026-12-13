@@ -214,16 +214,25 @@ function auditOne(svc: AuditService, jobs: AuditJob[], today: string, ambiguous:
   }
 
   // Missed visits: a due date that has passed (inside the lookback) with no completed visit for it.
+  // Overdue means the client is still waiting: a miss followed by a later completed visit is history, not overdue
+  // (e.g. due 11 Nov, visited 30 Nov: that visit is counted for the 9 Dec date, but the client has been looked after).
+  // Such a miss is still mentioned in the reason so it isn't hidden.
   const lookbackStart = addDaysIso(today, -LOOKBACK_DAYS);
   let firstMissed: string | null = null;
+  let missedSinceVisited: string | null = null;
   for (let k = 0; k < dates.length; k++) {
     const d = dates[k];
     if (d >= today) break;
     if (d >= lookbackStart && !delivered.has(k)) {
+      if (base.lastCompleted && base.lastCompleted > d) {
+        missedSinceVisited ??= d;
+        continue;
+      }
       firstMissed = d;
       break;
     }
   }
+  const missedNote = missedSinceVisited ? ` A visit due ${missedSinceVisited} was missed, but the client has been visited since (${base.lastCompleted}).` : "";
 
   // The next date that still needs a visit (today or later, not already covered by an early visit).
   let nextIdx = -1;
@@ -246,15 +255,15 @@ function auditOne(svc: AuditService, jobs: AuditJob[], today: string, ambiguous:
 
   if (nextIdx < 0) return review("Couldn't work out the next expected visit.");
   const nextDue = dates[nextIdx];
-  if (diffDays(nextDue, today) > UPCOMING_WINDOW_DAYS) return { ...base, status: "on_track", reason: "Nothing is due in the next 7 days." };
+  if (diffDays(nextDue, today) > UPCOMING_WINDOW_DAYS) return { ...base, status: "on_track", reason: "Nothing is due in the next 7 days." + missedNote };
 
   // Due within 7 days: is there a real appointment for it? Between today and halfway to the visit after.
   const after = dates[nextIdx + 1] ?? nextDue;
   const latestOk = addDaysIso(nextDue, Math.floor(diffDays(after, nextDue) / 2));
   const valid = open.some((j) => (j.jobDate as string) >= today && (j.jobDate as string) <= latestOk);
   return valid
-    ? { ...base, status: "upcoming", reason: `Due ${nextDue} and an appointment is booked.` }
-    : { ...base, status: "not_scheduled", reason: `Due ${nextDue} but no appointment is booked.` };
+    ? { ...base, status: "upcoming", reason: `Due ${nextDue} and an appointment is booked.${missedNote}` }
+    : { ...base, status: "not_scheduled", reason: `Due ${nextDue} but no appointment is booked.${missedNote}` };
 }
 
 /** Audits every recurring service. `today` is the business's local date. */
