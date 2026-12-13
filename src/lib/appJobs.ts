@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { TYPE_META, durationLabel, fmtTime12 } from "@/lib/design";
+import { RECURRENCE_LABEL } from "@/lib/recurrence";
 import type { Database, Job } from "@/lib/supabase/types";
 
 type Db = SupabaseClient<Database>;
@@ -32,6 +33,10 @@ export interface AppJobDetail extends AppJob {
   clientEmail: string | null;
   /** Site page with the full job, owners only. */
   webPath: string | null;
+  /** Owners can change the date and time from the app (staff ask the office). */
+  canReschedule: boolean;
+  /** "Every 4 weeks" when the job is one visit of a repeat (each visit is its own job), otherwise null. */
+  repeatLabel: string | null;
 }
 
 /** Names of staff and crews the person may see (row rules apply: staff only see themselves). */
@@ -79,5 +84,5 @@ export async function jobDetail(db: Db, id: string, isAdmin: boolean): Promise<A
     clientPhone = client?.phone?.trim() || null;
     clientEmail = client?.email?.trim() || null;
   }
-  return { ...toAppJob(job, names), clientPhone, clientEmail, webPath: isAdmin ? `/jobs/${job.id}` : null };
+  return { ...toAppJob(job, names), clientPhone, clientEmail, webPath: isAdmin ? `/jobs/${job.id}` : null, canReschedule: isAdmin, repeatLabel: job.recurrence && job.recurrence !== "none" ? RECURRENCE_LABEL[job.recurrence] : null };
 }

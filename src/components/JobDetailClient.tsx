@@ -67,13 +67,13 @@ export function JobDetailClient({ job, invoiceId, serviceName }: { job: Enriched
 
   return (
     <div className="min-h-screen bg-page-bg">
-      <div className="px-6 py-8 border-b border-line bg-card-bg">
+      <div className="px-4 py-4 sm:px-6 sm:py-8 border-b border-line bg-card-bg">
         <div className="max-w-5xl mx-auto">
-          <Link href="/jobs" className="text-sm font-semibold text-brand mb-3 inline-block">
+          <Link href="/jobs" className="text-sm font-semibold text-brand mb-2 sm:mb-3 inline-block">
             ← Jobs
           </Link>
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
+          <div className="flex items-start justify-between gap-3 sm:gap-4">
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 {unscheduled ? (
                   <StatusBadge status="unscheduled" label="Unscheduled" showDot />
@@ -82,21 +82,21 @@ export function JobDetailClient({ job, invoiceId, serviceName }: { job: Enriched
                 )}
                 {job.recurrence !== "none" && <span className="text-xs px-2.5 py-1 rounded-full bg-neutral-bg text-ink-secondary">{RECURRENCE_LABEL[job.recurrence]}</span>}
               </div>
-              <h1 className="text-2xl font-bold text-ink-primary mt-2">{job.title || `${job.job_type} job`}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold text-ink-primary mt-2">{job.title || `${job.job_type} job`}</h1>
               <div className="text-sm text-ink-secondary mt-1">{job.client_name}</div>
             </div>
-            <Button variant="secondary" size="md" onClick={() => openJob(job.id)}>
+            <Button variant="secondary" size="md" className="shrink-0" onClick={() => openJob(job.id)}>
               Edit job
             </Button>
           </div>
         </div>
       </div>
 
-      <div className="px-6 py-8">
-        <div className="max-w-5xl mx-auto flex flex-col lg:flex-row gap-6 items-start">
-          <div className="flex-[2] w-full flex flex-col gap-6">
-            <Card className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <Fact icon={MapPin} label="Address" value={job.address} />
+      <div className="px-4 py-4 sm:px-6 sm:py-8">
+        <div className="max-w-5xl mx-auto flex flex-col lg:flex-row gap-4 sm:gap-6 items-start">
+          <div className="flex-[2] w-full flex flex-col gap-4 sm:gap-6">
+            <Card className="p-4 sm:p-6 grid grid-cols-2 gap-x-4 gap-y-4 sm:gap-5">
+              <Fact icon={MapPin} label="Address" value={job.address} wide />
               <Fact icon={Calendar} label="Date" value={fmtDateLabel(job.job_date)} />
               {job.start_time ? (
                 <Fact icon={Clock} label="Time" value={`${fmtTime12(job.start_time)} · ${durationLabel(job.duration_minutes)}`} />
@@ -106,7 +106,7 @@ export function JobDetailClient({ job, invoiceId, serviceName }: { job: Enriched
               {serviceName && <Fact icon={Tag} label="Service" value={serviceName} />}
               <Fact icon={HardHat} label="Assigned staff" value={job.staffName || "Unassigned"} />
               <Fact icon={DollarSign} label="Price" value={job.price != null ? `$${job.price.toFixed(2)}` : "—"} />
-              {job.notes && <Fact icon={Phone} label="Notes" value={job.notes} />}
+              {job.notes && <Fact icon={Phone} label="Notes" value={job.notes} wide />}
             </Card>
 
             <Card className="p-0">
@@ -135,10 +135,10 @@ export function JobDetailClient({ job, invoiceId, serviceName }: { job: Enriched
             </Card>
           </div>
 
-          <div className="flex-1 w-full flex flex-col gap-6">
-            <Card className="p-5">
+          <div className="flex-1 w-full flex flex-col gap-4 sm:gap-6">
+            <Card className="p-4 sm:p-5">
               <h2 className="text-base font-bold text-ink-primary mb-3">Update status</h2>
-              <div className="flex flex-col gap-1.5">
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
                 {STATUS_STEPS.map((s) => {
                   const active = job.status === s.value;
                   return (
@@ -169,7 +169,7 @@ export function JobDetailClient({ job, invoiceId, serviceName }: { job: Enriched
               )}
             </Card>
 
-            <Card className="p-5">
+            <Card className="p-4 sm:p-5">
               <h2 className="text-base font-bold text-ink-primary mb-3">Internal notes</h2>
               <textarea
                 value={notes}
@@ -190,14 +190,15 @@ export function JobDetailClient({ job, invoiceId, serviceName }: { job: Enriched
   );
 }
 
-function Fact({ icon: Icon, label, value }: { icon: typeof MapPin; label: string; value: string }) {
+function Fact({ icon: Icon, label, value, wide }: { icon: typeof MapPin; label: string; value: string; wide?: boolean }) {
+  // Two facts a row (also on phones, so the card stays short); the address and notes take the full width.
   return (
-    <div>
+    <div className={wide ? "col-span-2" : "min-w-0"}>
       <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted mb-1">
         <Icon className="w-3.5 h-3.5 text-brand" />
         {label}
       </div>
-      <div className="text-sm font-semibold text-ink-primary">{value}</div>
+      <div className="text-sm font-semibold text-ink-primary break-words">{value}</div>
     </div>
   );
 }

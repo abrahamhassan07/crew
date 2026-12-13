@@ -18,7 +18,7 @@ import { queueXeroPayment, queueXeroSync } from "@/lib/xero";
 import { queuePhPayment, queuePhSync } from "@/lib/phAccounts";
 import { after } from "next/server";
 import { JOB_SNAPSHOT_COLUMNS, notifyJobChange, type JobSnapshot } from "@/lib/staffNotify";
-import { cleanChecklist, setJobChecklist, setJobStatus } from "@/lib/jobOps";
+import { cleanChecklist, setJobChecklist, setJobSchedule, setJobStatus } from "@/lib/jobOps";
 import { DEFAULT_TEMPLATES, MAX_BODY, MAX_SUBJECT, renderTemplate, templateFor, type EmailDraft, type EmailKind } from "@/lib/emailTemplates";
 import { addDays, fmtISO, parseISO, STAFF_HUES, todayISO } from "@/lib/design";
 import { addMonthsClamped } from "@/lib/audit/engine";
@@ -267,22 +267,10 @@ export async function updateJobNotes(id: string, notes: string): Promise<ActionR
 }
 
 export async function rescheduleJob(id: string, date: string, startTime?: string): Promise<ActionResult> {
-  if (startTime !== undefined && !/^\d{2}:\d{2}$/.test(startTime)) return { ok: false, error: "Invalid start time." };
   const supabase = await createClient();
   const viewer = await getViewer();
-  const { data: before } = await supabase.from("jobs").select(JOB_SNAPSHOT_COLUMNS).eq("id", id).single();
-  const { error } = await supabase
-    .from("jobs")
-    .update(startTime ? { job_date: date, start_time: startTime } : { job_date: date })
-    .eq("id", id);
-  if (error) return { ok: false, error: dbError(error) };
-  if (before) {
-    const orgId = viewer.orgId;
-    const staffId = viewer.staff?.id ?? null;
-    const moved = { ...(before as JobSnapshot), job_date: date, ...(startTime ? { start_time: startTime } : {}) };
-    after(() => notifyJobChange(orgId, before as JobSnapshot, moved, staffId));
-  }
-
+  const result = await setJobSchedule(supabase, { orgId: viewer.orgId, staffId: viewer.staff?.id ?? null }, id, date, startTime);
+  if (!result.ok) return result;
   revalidatePath("/", "layout");
   return { ok: true };
 }
